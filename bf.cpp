@@ -1,15 +1,14 @@
 
+
 // Wherein we develop a comprehensive mathematical proof of the inexistance of a merciful god //
 //                                           or                                               //
 //                Implementing Brainfuck via C++ Template Metaprogramming                     //
-
 
 // BrainFuck Implementation Details
 //   Memory   : RAM Bound, expands in either direction as needed
 //   Slots    : wrapping integers of value 0 to 255
 //   Geometry : angles do not seem right, as if they don't quite fit.
 //            : going in further to find the source of the whispering
-
 
 //
 // TYPE BOXED NUMBERS
@@ -55,7 +54,6 @@ struct BrainFuckMemoryVector< Current, BrainFuckEOM > {
   typedef Current Head ;
   typedef BrainFuckMemoryVector< BrainFuckSlot< 0 >, BrainFuckEOM > Tail ;
 };
-
 
 template < typename Before, typename Current, typename After >
 struct BrainFuckMemory {
@@ -160,7 +158,9 @@ struct BrainFuckQueue <> {
 // COMMAND TRAVERSER DECLARATIONS
 //
 
-template < typename TheApplicator, unsigned char... Chars > struct BrainFuckTraverser ;
+template < typename TheApplicator, unsigned int Depth, unsigned char... Chars >
+struct BrainFuckTraverser ;
+
 template < unsigned char... Chars > struct Applicator ;
 
 //
@@ -270,7 +270,7 @@ template < unsigned char SlotValue, typename State, unsigned char... Commands >
 struct HandleLoop {
   
   typedef typename
-    BrainFuckTraverser< Applicator<>, Commands... >
+    BrainFuckTraverser< Applicator<>, 0, Commands... >
     ::Until
     ::template InjectChars< BrainFuckProgramFactory >
     ::Result
@@ -279,7 +279,6 @@ struct HandleLoop {
     ::template InjectState< BrainFuckProgram< '[', Commands... > >
     ::Result
   Result;
-  ;
 
 };
 
@@ -287,7 +286,7 @@ template < typename State, unsigned char... Commands >
 struct HandleLoop< 0, State, Commands... > {
   
   typedef typename
-    BrainFuckTraverser< Applicator<>, Commands... >
+    BrainFuckTraverser< Applicator<>, 0, Commands... >
     ::After
     ::template InjectChars< BrainFuckProgramFactory >
     ::Result
@@ -368,71 +367,84 @@ struct Applicator {
   
 };
 
+// we've reached the end of the top-level commands
 template < typename TheApplicator, unsigned char... Chars >
-struct BrainFuckTraverser< TheApplicator, ']', Chars... > {
+struct BrainFuckTraverser< TheApplicator, 0, ']', Chars... > {
   // end of subsection
   
   typedef TheApplicator Until ;
   typedef Applicator< Chars... > After ;
-  
 };
 
-template < typename TheApplicator, unsigned char... Chars >
-struct BrainFuckTraverser< TheApplicator, '[', Chars... > {
-  // start of subsection
+// we've reached _a_ end, but not ours, pop the depth and keep going
+template< typename TheApplicator, unsigned int Depth, unsigned char... Chars >
+struct BrainFuckTraverser< TheApplicator, Depth, ']', Chars... > {
+  typedef
+    typename BrainFuckTraverser<
+      typename TheApplicator::template Append< ']' >::Result,
+      Depth - 1,
+      Chars...
+    >::Until
+  Until;
   
   typedef typename
-    BrainFuckTraverser< Applicator<>, Chars... >
-      ::After
-      ::template InjectChars<
-        typename
-          BrainFuckTraverser< Applicator<>, Chars... >
-            ::Until
-            ::template InjectChars< typename TheApplicator::template Append< '[' >::Result > ::Result
-            ::template Append< ']' > ::Result
-      >
-      ::Result
-  Until ;
-  
-  typedef typename
-    BrainFuckTraverser< Applicator<>, Chars... >::After
+    BrainFuckTraverser< Applicator<>, Depth - 1, Chars... >::After
   After;
-  
 };
 
-template < typename TheApplicator, unsigned char Anything, unsigned char... Chars >
-struct BrainFuckTraverser< TheApplicator, Anything, Chars... > {
+// we've run into a '[', add to the depth and keep going
+template < typename TheApplicator, unsigned int Depth, unsigned char... Chars >
+struct BrainFuckTraverser< TheApplicator, Depth, '[', Chars... > {
+  // start of subsection, increase depth
+  
+  typedef
+    typename BrainFuckTraverser<
+      typename TheApplicator::template Append< '[' >::Result,
+      Depth + 1,
+      Chars...
+    >::Until
+  Until;
+  
+  typedef typename
+    BrainFuckTraverser< Applicator<>, Depth + 1, Chars... >::After
+  After;
+};
+
+// if at any depth we find something other than '[' or ']', just append it to the current applicator
+template < typename TheApplicator, unsigned int Depth, unsigned char Anything, unsigned char... Chars >
+struct BrainFuckTraverser< TheApplicator, Depth, Anything, Chars... > {
   // anything else
   
   typedef typename
-    BrainFuckTraverser< typename TheApplicator::template Append< Anything >::Result, Chars... >::Until
+    BrainFuckTraverser<
+      typename TheApplicator::template Append< Anything >::Result,
+      Depth,
+      Chars...
+    >::Until
   Until
   ;
   
   typedef typename
-    BrainFuckTraverser< Applicator<>, Chars... >::After
+    BrainFuckTraverser< Applicator<>, Depth, Chars... >::After
   After;
-  
 };
 
-template < typename TheApplicator >
-struct BrainFuckTraverser< TheApplicator > {
+// if we run out of characters, we just return what we have,
+//   or nothing for after.
+// this means our BF programs artificially terminate all dangling
+// ['s at the end of the program. A dangling [...] pair is malformed
+//   input.
+template < typename TheApplicator, unsigned int Depth >
+struct BrainFuckTraverser< TheApplicator, Depth > {
   // end of program
   
   typedef TheApplicator Until ;
   typedef Applicator<> After ;  
-  
-  // if we reach the end w/o finding the ] we just return nothing
-  // this means our BF programs artificially terminate all dangling
-  // ['s at the end of the program. A dangling [...] pair is malformed
-  // input
-  
 };
 
 //
 // WONDER TWIN POWERS ACTIVATE
 //
-
 
 int main( int argc, char ** argv ){
   
@@ -670,6 +682,7 @@ int main( int argc, char ** argv ){
       ',',
       '[',
            '[',
+                '.',
                 '>', '+', '<', '-',
            ']',
            '>', '-',
@@ -677,10 +690,20 @@ int main( int argc, char ** argv ){
       >
     Program;
     
-    typedef BrainFuckQueue< 255 > Input ;
+    typedef BrainFuckQueue< 10 > Input ;
     
   };
   
+  struct Borked {
+    
+    typedef BrainFuckProgram<
+      '+', '+', '[', '[', '-', ']', '>', '+', '<', ']', '>', '.'
+      >
+    Program;
+    
+    typedef BrainFuckQueue<> Input;
+  };
+
   /////
   ////
   /// change running program here
